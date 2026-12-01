@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The Offering — Drag the apple into the hands</title>
+<style>
+  :root{
+    --ink:#f4efe9;
+    --dim:#8b868d;
+    --accent:#e05a45;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:#000;              /* fully black page */
+    color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+    display:grid;
+    place-items:center;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+  }
+  /* radial halo removed — page is pure black */
+
+  .hud-top{
+    position:fixed;
+    top:clamp(14px,3.4vh,34px);
+    left:0;right:0;
+    text-align:center;
+    pointer-events:none;
+    z-index:3;
+  }
+  .hud-top h1{
+    margin:0 0 .6em;
+    font-size:clamp(11px,1.35vw,13px);
+    letter-spacing:.42em;
+    text-transform:uppercase;
+    font-weight:500;
+    color:#efe7e0;
+    opacity:.82;
+  }
+  .hud-top p{
+    margin:0;
+    font-size:clamp(11px,1.3vw,12.5px);
+    letter-spacing:.14em;
+    color:var(--dim);
+  }
+
+  .stage{
+    position:relative;
+    width:min(88vw,560px);
+    height:min(72vh,680px);
+    touch-action:none;
+    z-index:1;
+  }
+  .stage canvas{
+    display:block;
+    position:absolute;
+    top:0;
+    left:0;
+    width:100%;
+    height:100%;
+    touch-action:none;
+    z-index:1;
+  }
+
+  .hands-layer{
+    position:absolute;
+    pointer-events:none;
+    z-index:0;
+    mix-blend-mode: screen;
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 55%, transparent 85%);
+    mask-image: radial-gradient(ellipse at center, #000 55%, transparent 85%);
+    opacity:0;
+    transition: opacity 0.6s ease;
+    /* width, height, left, top are set via JavaScript for precise alignment */
+  }
+  .hands-layer.loaded{
+    opacity:0.95;
+  }
+
+  .reveal{
+    position:absolute;
+    left:50%;
+    bottom:4.5%;
+    width:min(86%,390px);
+    transform:translate(-50%,16px);
+    padding:15px 20px 17px;
+    border-radius:16px;
+    background:linear-gradient(180deg, rgba(30,17,17,.88), rgba(13,9,10,.93));
+    border:1px solid rgba(214,84,66,.28);
+    box-shadow:0 18px 50px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.05);
+    backdrop-filter:blur(14px) saturate(120%);
+    -webkit-backdrop-filter:blur(14px) saturate(120%);
+    text-align:center;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .7s ease, transform .7s cubic-bezier(.22,1,.36,1);
+    z-index:4;
+  }
+  .reveal.show{
+    opacity:1;
+    transform:translate(-50%,0);
+  }
+  .reveal h2{
+    margin:0 0 6px;
+    font-size:11.5px;
+    letter-spacing:.28em;
+    text-transform:uppercase;
+    font-weight:600;
+    color:#e8b0a4;
+  }
+  .reveal p{
+    margin:0;
+    font-size:13.5px;
+    line-height:1.55;
+    color:#d3cbc6;
+  }
+
+  .reset{
+    position:fixed;
+    left:50%;
+    bottom:clamp(12px,3vh,30px);
+    transform:translateX(-50%);
+    appearance:none;
+    border-radius:999px;
+    padding:9px 24px;
+    background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.12);
+    color:#cfc9c4;
+    font:inherit;
+    font-size:11px;
+    letter-spacing:.24em;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition:background .25s, border-color .25s, color .25s, transform .12s;
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+    z-index:5;
+  }
+  .reset:hover{
+    background:rgba(224,90,69,.16);
+    border-color:rgba(224,90,69,.5);
+    color:#fff;
+  }
+  .reset:active{transform:translateX(-50%) scale(.97);}
+  .reset:focus-visible{outline:2px solid rgba(224,90,69,.7);outline-offset:3px;}
+</style>
+</head>
+<body>
+
+  <div class="hud-top">
+    <h1>The Offering</h1>
+    <p id="hint">Drag the apple into the hands</p>
+  </div>
+
+  <div class="stage" id="stage">
+    <img src="./hands.png" id="handsLayer" class="hands-layer" alt="">
+    <div class="reveal" id="reveal">
+      <h2 id="revealTitle">Apple placed</h2>
+      <p id="revealBody">[Chapter 1 Reveal Content Goes Here]</p>
+    </div>
+  </div>
+
+  <button class="reset" id="reset">Reset</button>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+  import * as THREE from 'three';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+  /* ============================================================
+     TUNABLE CONSTANTS — adjust these to fine-tune the fit
+     ============================================================ */
+  // Apple starting position (outside the hands)
+  const APPLE_START_POS = new THREE.Vector3(0.95, -1.20, 0.55);
+  // Where the apple snaps into the hands (cradle centre)
+  const CRADLE_POS = new THREE.Vector3(0, -0.56, 0.16);
+  // Distance threshold for snapping (3D world units)
+  const SNAP_DIST = 0.60;
+  // Base scale of the apple (bumped up a touch for a slightly larger fruit)
+  const APPLE_SCALE = 1.10;
+
+  // --- Hands image alignment ---
+  // The UV point inside hands.png that corresponds to the visual cradle
+  // (where the apple should sit). Tuned so the apple reads as sitting a
+  // bit higher and further right within the cupped palms.
+  const HANDS_CRADLE_UV = new THREE.Vector2(0.52, 0.58);
+  const HANDS_OFFSET_X = 0;
+  const HANDS_OFFSET_Y = 0;
+  const HANDS_SCALE = 1.0;
+
+  const REVEAL_TITLE = 'Apple placed';
+  const REVEAL_BODY  = '[Chapter 1 Reveal Content Goes Here]';
+
+  /* ============================================================
+     DOM
+     ============================================================ */
+  const stage      = document.getElementById('stage');
+  const handsLayer = document.getElementById('handsLayer');
+  const revealEl   = document.getElementById('reveal');
+  document.getElementById('revealTitle').textContent = REVEAL_TITLE;
+  document.getElementById('revealBody').textContent  = REVEAL_BODY;
+
+  /* ============================================================
+     RENDERER / SCENE / CAMERA
+     ============================================================ */
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const canvas = renderer.domElement;
+  stage.appendChild(canvas);
+
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+  camera.position.set(0, 0.05, 6);
+  camera.lookAt(0, -0.06, 0);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envRT.texture;
+
+  /* ============================================================
+     LIGHTS (unchanged)
+     ============================================================ */
+  scene.add(new THREE.HemisphereLight(0x8fa6c9, 0x140b0a, 0.55));
+
+  const keyLight = new THREE.DirectionalLight(0xfff1e4, 2.0);
+  keyLight.position.set(-3.0, 3.6, 4.2);
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight(0xa8c4ff, 0.75);
+  fillLight.position.set(4.2, 0.6, 3.0);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffd0c0, 1.7);
+  rimLight.position.set(0.5, 2.2, -4.0);
+  scene.add(rimLight);
+
+  const bounceLight = new THREE.DirectionalLight(0xff5a3c, 0.30);
+  bounceLight.position.set(0, -4.0, 1.5);
+  scene.add(bounceLight);
+
+  const cradleLight = new THREE.PointLight(0xff3b25, 0.0, 3.0, 2.0);
+  cradleLight.position.copy(CRADLE_POS);
+  scene.add(cradleLight);
+
+  /* ============================================================
+     MATERIALS
+     ============================================================ */
+  const appleMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb3121a,
+    roughness: 0.30,
+    metalness: 0.0,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.12,
+    sheen: 0.35,
+    sheenColor: new THREE.Color(0xff5a3c),
+    envMapIntensity: 0.85
+  });
+
+  const stemMat = new THREE.MeshStandardMaterial({
+    color: 0x3a2a1c,
+    roughness: 0.92,
+    metalness: 0.0
+  });
+
+  /* ============================================================
+     GEOMETRY HELPERS (only taperedTube remains, used for stem)
+     ============================================================ */
+  function taperedTube(points, radiusFn, tubularSegments = 40, radialSegments = 12) {
+    const curve  = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.35);
+    const frames = curve.computeFrenetFrames(tubularSegments, false);
+
+    const positions = [], normals = [], uvs = [], indices = [];
+    const p = new THREE.Vector3();
+
+    for (let i = 0; i <= tubularSegments; i++) {
+      const t = i / tubularSegments;
+      curve.getPoint(t, p);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+      const r = Math.max(0.001, radiusFn(t));
+
+      for (let j = 0; j <= radialSegments; j++) {
+        const v = (j / radialSegments) * Math.PI * 2;
+        const sin = Math.sin(v);
+        const cos = -Math.cos(v);
+
+        const nx = cos * N.x + sin * B.x;
+        const ny = cos * N.y + sin * B.y;
+        const nz = cos * N.z + sin * B.z;
+
+        positions.push(p.x + r * nx, p.y + r * ny, p.z + r * nz);
+        normals.push(nx, ny, nz);
+        uvs.push(t, j / radialSegments);
+      }
+    }
+
+    for (let i = 0; i < tubularSegments; i++) {
+      for (let j = 0; j < radialSegments; j++) {
+        const a = i * (radialSegments + 1) + j;
+        const b = a + radialSegments + 1;
+        const c = b + 1;
+        const d = a + 1;
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(indices);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal',   new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv',       new THREE.Float32BufferAttribute(uvs, 2));
+    return geo;
+  }
+
+  /* ============================================================
+     APPLE (unchanged geometry, scale handled by APPLE_SCALE)
+     ============================================================ */
+  function createApple() {
+    const g = new THREE.Group();
+
+    const profile = [
+      [0.000, -0.360], [0.090, -0.352], [0.185, -0.325], [0.275, -0.272],
+      [0.345, -0.190], [0.395, -0.080], [0.410,  0.030], [0.398,  0.135],
+      [0.358,  0.222], [0.288,  0.288], [0.190,  0.312], [0.105,  0.280],
+      [0.050,  0.222], [0.000,  0.196]
+    ].map(([x, y]) => new THREE.Vector2(x, y));
+
+    const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 80), appleMat);
+    g.add(body);
+
+    const stemPts = [
+      new THREE.Vector3(0.000, 0.185,  0.000),
+      new THREE.Vector3(0.012, 0.245, -0.012),
+      new THREE.Vector3(0.028, 0.300, -0.030),
+      new THREE.Vector3(0.040, 0.335, -0.048)
+    ];
+    g.add(new THREE.Mesh(taperedTube(stemPts, t => 0.016 - 0.006 * t, 16, 8), stemMat));
+
+    const stemTip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), stemMat);
+    stemTip.position.copy(stemPts[3]);
+    g.add(stemTip);
+
+    return g;
+  }
+
+  const appleGroup = createApple();
+  appleGroup.position.copy(APPLE_START_POS);
+  appleGroup.rotation.set(0.12, 0.6, 0.04);
+  appleGroup.scale.setScalar(APPLE_SCALE);
+  scene.add(appleGroup);
+
+  const appleHome = APPLE_START_POS.clone();
+
+  /* ============================================================
+     CRADLE TARGET INDICATOR + REVEAL GLOW + SPARKLES
+     ============================================================ */
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xff5a4a,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.008, 8, 72), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.copy(CRADLE_POS);
+  scene.add(ring);
+
+  function makeGlowTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0.00, 'rgba(255,110,70,0.95)');
+    grad.addColorStop(0.30, 'rgba(210,45,32,0.42)');
+    grad.addColorStop(0.65, 'rgba(120,16,14,0.12)');
+    grad.addColorStop(1.00, 'rgba(80,6,6,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  const glowMat = new THREE.SpriteMaterial({
+    map: makeGlowTexture(),
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const glowSprite = new THREE.Sprite(glowMat);
+  glowSprite.position.copy(CRADLE_POS).add(new THREE.Vector3(0, 0, -0.25));
+  glowSprite.scale.setScalar(2.6);
+  scene.add(glowSprite);
+
+  let sparkles = null;
+  let sparkleT = 0;
+
+  function spawnSparkles() {
+    if (sparkles) {
+      scene.remove(sparkles);
+      sparkles.geometry.dispose();
+      sparkles.material.dispose();
+      sparkles = null;
+    }
+
+    const COUNT = 90;
+    const positions = new Float32Array(COUNT * 3);
+    const colors    = new Float32Array(COUNT * 3);
+    const dirs      = [];
+
+    const cA = new THREE.Color(0xff6a3d);
+    const cB = new THREE.Color(0xffd8b0);
+
+    for (let i = 0; i < COUNT; i++) {
+      const dir = new THREE.Vector3().randomDirection();
+      dir.y = Math.abs(dir.y) * 0.6 + 0.22;
+      dir.normalize();
+
+      const r = 0.34 + Math.random() * 0.36;
+      positions[i * 3 + 0] = CRADLE_POS.x + dir.x * r;
+      positions[i * 3 + 1] = CRADLE_POS.y + dir.y * r;
+      positions[i * 3 + 2] = CRADLE_POS.z + dir.z * r;
+      dirs.push(dir);
+
+      const col = cA.clone().lerp(cB, Math.random());
+      colors[i * 3 + 0] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color',    new THREE.BufferAttribute(colors, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.05,
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true
+    });
+
+    sparkles = new THREE.Points(geo, mat);
+    sparkles.userData = { dirs, base: positions.slice(0) };
+    scene.add(sparkles);
+    sparkleT = 0;
+  }
+
+  /* ============================================================
+     HANDS IMAGE ALIGNMENT
+     ============================================================ */
+  let imgNaturalW = 0;
+  let imgNaturalH = 0;
+
+  function onHandsImageLoad() {
+    imgNaturalW = handsLayer.naturalWidth;
+    imgNaturalH = handsLayer.naturalHeight;
+    if (imgNaturalW > 0 && imgNaturalH > 0) {
+      alignHands();
+      handsLayer.classList.add('loaded');
+    }
+  }
+
+  if (handsLayer.complete) {
+    onHandsImageLoad();
+  } else {
+    handsLayer.addEventListener('load', onHandsImageLoad);
+  }
+
+  function alignHands() {
+    if (!imgNaturalW || !imgNaturalH) return;
+    const stageW = stage.clientWidth;
+    const stageH = stage.clientHeight;
+    if (!stageW || !stageH) return;
+
+    // Project the cradle world position into screen space
+    const ndc = CRADLE_POS.clone().project(camera);
+    const targetX = (ndc.x * 0.5 + 0.5) * stageW;
+    const targetY = (-ndc.y * 0.5 + 0.5) * stageH;
+
+    // Fit the image into the stage using contain logic and HANDS_SCALE
+    const scale = Math.min(stageW / imgNaturalW, stageH / imgNaturalH) * HANDS_SCALE;
+    const dispW = imgNaturalW * scale;
+    const dispH = imgNaturalH * scale;
+
+    // Position so that the hands' cradle UV point aligns with target
+    const left = targetX - HANDS_CRADLE_UV.x * dispW + HANDS_OFFSET_X;
+    const top  = targetY - HANDS_CRADLE_UV.y * dispH + HANDS_OFFSET_Y;
+
+    handsLayer.style.width = dispW + 'px';
+    handsLayer.style.height = dispH + 'px';
+    handsLayer.style.left = left + 'px';
+    handsLayer.style.top = top + 'px';
+  }
+
+  /* ============================================================
+     INTERACTION STATE
+     ============================================================ */
+  let state = 'idle';
+  let fitted = false;
+  let snap = null;
+
+  const raycaster  = new THREE.Raycaster();
+  const ndc        = new THREE.Vector2();
+  const dragPlane  = new THREE.Plane(new THREE.Vector3(0, 0, 1), -APPLE_START_POS.z);
+  const dragOffset = new THREE.Vector3();
+  const tmpVec     = new THREE.Vector3();
+
+  function updateNDC(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.x =  ((e.clientX - r.left) / r.width)  * 2 - 1;
+    ndc.y = -((e.clientY - r.top)  / r.height) * 2 + 1;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state === 'fitted' || state === 'snapping') return;
+
+    updateNDC(e);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObject(appleGroup, true);
+    if (!hits.length) return;
+
+    e.preventDefault();
+    state = 'dragging';
+
+    dragPlane.constant = -appleGroup.position.z;
+
+    if (!raycaster.ray.intersectPlane(dragPlane, tmpVec)) {
+      state = 'idle';
+      return;
+    }
+    dragOffset.copy(appleGroup.position).sub(tmpVec);
+
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    canvas.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    updateNDC(e);
+    raycaster.setFromCamera(ndc, camera);
+
+    if (state === 'dragging') {
+      const p = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(dragPlane, p)) {
+        p.add(dragOffset);
+
+        p.x = THREE.MathUtils.clamp(p.x, -1.45, 1.45);
+        p.y = THREE.MathUtils.clamp(p.y, -1.55, 1.30);
+
+        const planar = Math.hypot(p.x - CRADLE_POS.x, p.y - CRADLE_POS.y);
+        const k = 1 - THREE.MathUtils.smoothstep(planar, 0.25, 1.25);
+        p.z = THREE.MathUtils.lerp(APPLE_START_POS.z, CRADLE_POS.z + 0.06, k);
+
+        appleGroup.position.copy(p);
+      }
+    } else if (state === 'idle' && !fitted) {
+      const hovering = raycaster.intersectObject(appleGroup, true).length > 0;
+      canvas.style.cursor = hovering ? 'grab' : 'default';
+    }
+  }, { passive: false });
+
+  function endDrag(e) {
+    if (state !== 'dragging') return;
+
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    canvas.style.cursor = 'grab';
+
+    if (appleGroup.position.distanceTo(CRADLE_POS) < SNAP_DIST) {
+      beginSnap();
+    } else {
+      state = 'idle';
+      appleHome.copy(appleGroup.position);
+    }
+  }
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+
+  /* ============================================================
+     SNAP / REVEAL
+     ============================================================ */
+  const FITTED_ROT = new THREE.Euler(0.10, 0.65, 0.04);
+
+  function beginSnap() {
+    state = 'snapping';
+    snap = {
+      t: 0,
+      dur: 0.70,
+      fromPos: appleGroup.position.clone(),
+      fromRot: appleGroup.rotation.clone()
+    };
+    canvas.style.cursor = 'default';
+  }
+
+  function onFitted() {
+    fitted = true;
+    revealEl.classList.add('show');
+    ring.visible = false;
+    ringMat.opacity = 0;
+    spawnSparkles();
+  }
+
+  /* ============================================================
+     RESET
+     ============================================================ */
+  document.getElementById('reset').addEventListener('click', () => {
+    state  = 'idle';
+    fitted = false;
+    snap   = null;
+
+    appleGroup.position.copy(APPLE_START_POS);
+    appleGroup.rotation.set(0.12, 0.6, 0.04);
+    appleGroup.scale.setScalar(APPLE_SCALE);
+    appleHome.copy(APPLE_START_POS);
+
+    revealEl.classList.remove('show');
+    ring.visible = true;
+    ringMat.opacity = 0.35;
+
+    glowMat.opacity = 0;
+    cradleLight.intensity = 0;
+
+    if (sparkles) {
+      scene.remove(sparkles);
+      sparkles.geometry.dispose();
+      sparkles.material.dispose();
+      sparkles = null;
+    }
+
+    canvas.style.cursor = 'default';
+  });
+
+  /* ============================================================
+     RESIZE
+     ============================================================ */
+  function resize() {
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    if (!w || !h) return;
+
+    renderer.setSize(w, h, false);
+
+    const aspect = w / h;
+    camera.aspect = aspect;
+
+    const vFov  = THREE.MathUtils.degToRad(camera.fov);
+    const halfH = 2.00;
+    const halfW = 1.62;
+
+    const distV = halfH / Math.tan(vFov / 2);
+    const distH = halfW / (Math.tan(vFov / 2) * aspect);
+
+    camera.position.set(0, 0.05, Math.max(distV, distH));
+    camera.lookAt(0, -0.06, 0);
+    camera.updateProjectionMatrix();
+
+    // Realign hands image whenever the stage resizes
+    alignHands();
+  }
+
+  const ro = new ResizeObserver(resize);
+  ro.observe(stage);
+  resize();
+
+  /* ============================================================
+     ANIMATION LOOP
+     ============================================================ */
+  const clock = new THREE.Clock();
+
+  function animate() {
+    requestAnimationFrame(animate);
+
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t  = clock.elapsedTime;
+
+    if (state === 'idle') {
+      appleGroup.position.x = appleHome.x;
+      appleGroup.position.z = appleHome.z;
+      appleGroup.position.y = appleHome.y + Math.sin(t * 1.2) * 0.03;
+      appleGroup.rotation.y += dt * 0.35;
+      appleGroup.rotation.x = Math.sin(t * 0.9) * 0.04;
+    }
+
+    if (state === 'snapping' && snap) {
+      snap.t += dt;
+      const k = Math.min(1, snap.t / snap.dur);
+      const e = 1 - Math.pow(1 - k, 3);
+
+      appleGroup.position.lerpVectors(snap.fromPos, CRADLE_POS, e);
+      appleGroup.position.y += Math.sin(k * Math.PI) * 0.05;
+
+      appleGroup.rotation.set(
+        THREE.MathUtils.lerp(snap.fromRot.x, FITTED_ROT.x, e),
+        THREE.MathUtils.lerp(snap.fromRot.y, FITTED_ROT.y, e),
+        THREE.MathUtils.lerp(snap.fromRot.z, FITTED_ROT.z, e)
+      );
+
+      if (k >= 1) {
+        appleGroup.position.copy(CRADLE_POS);
+        appleGroup.rotation.copy(FITTED_ROT);
+        snap  = null;
+        state = 'fitted';
+        onFitted();
+      }
+    }
+
+    const targetScale = (state === 'dragging' ? 1.05 : 1.0) * APPLE_SCALE;
+    const s = THREE.MathUtils.damp(appleGroup.scale.x, targetScale, 10, dt);
+    appleGroup.scale.setScalar(s);
+
+    if (!fitted && state !== 'snapping') {
+      const d    = appleGroup.position.distanceTo(CRADLE_POS);
+      const near = 1 - THREE.MathUtils.smoothstep(d, 0.35, 1.40);
+
+      ringMat.opacity = 0.14 + 0.09 * Math.sin(t * 2.0) + near * 0.55;
+      const rs = 1 + near * 0.12;
+      ring.scale.set(rs, rs, rs);
+
+      cradleLight.intensity = 0.12 + near * 1.7;
+    }
+
+    const glowTarget = fitted ? 0.42 + Math.sin(t * 1.6) * 0.06 : 0;
+    glowMat.opacity = THREE.MathUtils.damp(glowMat.opacity, glowTarget, 3.5, dt);
+
+    if (fitted) {
+      cradleLight.intensity = THREE.MathUtils.damp(
+        cradleLight.intensity,
+        0.85 + Math.sin(t * 1.6) * 0.15,
+        3.0, dt
+      );
+    }
+
+    if (sparkles) {
+      sparkleT += dt;
+      const life = sparkleT / 2.4;
+
+      const arr  = sparkles.geometry.attributes.position.array;
+      const base = sparkles.userData.base;
+      const dirs = sparkles.userData.dirs;
+      const dist = sparkleT * 0.45;
+
+      for (let i = 0; i < dirs.length; i++) {
+        const d = dirs[i];
+        arr[i * 3 + 0] = base[i * 3 + 0] + d.x * dist;
+        arr[i * 3 + 1] = base[i * 3 + 1] + d.y * dist;
+        arr[i * 3 + 2] = base[i * 3 + 2] + d.z * dist;
+      }
+      sparkles.geometry.attributes.position.needsUpdate = true;
+      sparkles.material.opacity = Math.max(0, 1 - life * life);
+
+      if (life >= 1) {
+        scene.remove(sparkles);
+        sparkles.geometry.dispose();
+        sparkles.material.dispose();
+        sparkles = null;
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+  </script>
+</body>
+</html>
