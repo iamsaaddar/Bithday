@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chapter 2 — Girl on Fire</title>
+<style>
+  :root{
+    --ink:#f4efe9;
+    --dim:#8b868d;
+    --accent:#ff6a2c;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:#000;
+    color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+    display:grid;
+    place-items:center;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+  }
+
+  .hud-top{
+    position:fixed;
+    top:clamp(14px,3.4vh,34px);
+    left:0;right:0;
+    text-align:center;
+    pointer-events:none;
+    z-index:3;
+  }
+  .hud-top h1{
+    margin:0 0 .6em;
+    font-size:clamp(11px,1.35vw,13px);
+    letter-spacing:.42em;
+    text-transform:uppercase;
+    font-weight:500;
+    color:#efe7e0;
+    opacity:.82;
+  }
+  .hud-top p{
+    margin:0;
+    font-size:clamp(11px,1.3vw,12.5px);
+    letter-spacing:.14em;
+    color:var(--dim);
+  }
+
+  .stage{
+    position:relative;
+    width:min(88vw,560px);
+    height:min(72vh,680px);
+    touch-action:none;
+    z-index:1;
+  }
+  .stage canvas{
+    display:block;
+    position:absolute;
+    top:0;left:0;
+    width:100%;
+    height:100%;
+    touch-action:none;
+    z-index:1;
+  }
+
+  .reveal{
+    position:absolute;
+    left:50%;
+    bottom:4.5%;
+    width:min(86%,390px);
+    transform:translate(-50%,16px);
+    padding:15px 20px 17px;
+    border-radius:16px;
+    background:linear-gradient(180deg, rgba(34,18,12,.92), rgba(13,9,10,.95));
+    border:1px solid rgba(255,100,50,.32);
+    box-shadow:0 18px 50px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.05);
+    backdrop-filter:blur(14px) saturate(120%);
+    -webkit-backdrop-filter:blur(14px) saturate(120%);
+    text-align:center;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .7s ease, transform .7s cubic-bezier(.22,1,.36,1);
+    z-index:4;
+  }
+  .reveal.show{
+    opacity:1;
+    transform:translate(-50%,0);
+  }
+  .reveal h2{
+    margin:0 0 6px;
+    font-size:11.5px;
+    letter-spacing:.28em;
+    text-transform:uppercase;
+    font-weight:600;
+    color:#ffb08c;
+  }
+  .reveal p{
+    margin:0;
+    font-size:13.5px;
+    line-height:1.55;
+    color:#d3cbc6;
+  }
+
+  .reset{
+    position:fixed;
+    left:50%;
+    bottom:clamp(12px,3vh,30px);
+    transform:translateX(-50%);
+    appearance:none;
+    border-radius:999px;
+    padding:9px 24px;
+    background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.12);
+    color:#cfc9c4;
+    font:inherit;
+    font-size:11px;
+    letter-spacing:.24em;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition:background .25s, border-color .25s, color .25s, transform .12s;
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+    z-index:5;
+  }
+  .reset:hover{
+    background:rgba(255,100,50,.16);
+    border-color:rgba(255,100,50,.5);
+    color:#fff;
+  }
+  .reset:active{transform:translateX(-50%) scale(.97);}
+  .reset:focus-visible{outline:2px solid rgba(255,100,50,.7);outline-offset:3px;}
+</style>
+</head>
+<body>
+
+  <div class="hud-top">
+    <h1>Chapter 2 — Girl on Fire</h1>
+    <p id="hint">Drag the burning torch onto the emblem to ignite it</p>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="reveal" id="reveal">
+      <h2 id="revealTitle">The Mockingjay Burns</h2>
+      <p id="revealBody">[Chapter 2 Reveal Content Goes Here]</p>
+    </div>
+  </div>
+
+  <button class="reset" id="reset">Reset</button>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+  import * as THREE from 'three';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+  /* ============================================================
+     TUNABLE CONFIGURATION
+     ============================================================ */
+  const TORCH_START      = new THREE.Vector3(1.35, -1.10, 0.55);
+  const IGNITION_TARGET  = new THREE.Vector3(0, 0, 0.05);
+  const IGNITION_RADIUS  = 0.75;
+  const HEAT_RAMP_SPEED  = 1.1;
+  const HEAT_DECAY_SPEED = 0.55;
+  const TRANSITION_DURATION = 1.5;
+  const EMBLEM_SIZE      = 2.4;
+  const REVEAL_TITLE = 'The Mockingjay Burns';
+  const REVEAL_BODY  = '[Chapter 2 Reveal Content Goes Here]';
+
+  const stage    = document.getElementById('stage');
+  const revealEl = document.getElementById('reveal');
+  document.getElementById('revealTitle').textContent = REVEAL_TITLE;
+  document.getElementById('revealBody').textContent  = REVEAL_BODY;
+
+  /* ============================================================
+     RENDERER / SCENE / CAMERA
+     ============================================================ */
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const canvas = renderer.domElement;
+  stage.appendChild(canvas);
+
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+  camera.position.set(0, 0.05, 6);
+  camera.lookAt(0, -0.05, 0);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envRT.texture;
+
+  /* ============================================================
+     LIGHTS
+     ============================================================ */
+  scene.add(new THREE.HemisphereLight(0x2a1c1a, 0x080404, 0.35));
+
+  const keyLight = new THREE.DirectionalLight(0xfff1e4, 1.2);
+  keyLight.position.set(-3.0, 3.6, 4.2);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0xff8a4a, 1.5);
+  rimLight.position.set(2.0, 2.0, -4.0);
+  scene.add(rimLight);
+
+  /* ============================================================
+     TEXTURES
+     ============================================================ */
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin('anonymous');
+
+  function loadEmblemTextures() {
+    return Promise.all([
+      new Promise((res, rej) => loader.load(
+        './before-burning.png',
+        t => { t.colorSpace = THREE.SRGBColorSpace; res(t); },
+        undefined, rej
+      )),
+      new Promise((res, rej) => loader.load(
+        './after-burning.png',
+        t => { t.colorSpace = THREE.SRGBColorSpace; res(t); },
+        undefined, rej
+      ))
+    ]);
+  }
+
+  /* ============================================================
+     EMBLEM SHADER PLANE
+     ============================================================ */
+  const emblemUniforms = {
+    uBeforeTex:  { value: null },
+    uAfterTex:   { value: null },
+    uHeat:       { value: 0.0 },
+    uTransition: { value: 0.0 },
+    uTime:       { value: 0.0 },
+    uAspect:     { value: 1.0 }
+  };
+
+  const emblemVertexShader = /* glsl */`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+
+  const emblemFragmentShader = /* glsl */`
+    precision highp float;
+    varying vec2 vUv;
+
+    uniform sampler2D uBeforeTex;
+    uniform sampler2D uAfterTex;
+    uniform float uHeat;
+    uniform float uTransition;
+    uniform float uTime;
+    uniform float uAspect;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i);
+      float b = hash(i + vec2(1.0, 0.0));
+      float c = hash(i + vec2(0.0, 1.0));
+      float d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0;
+      v += 0.5   * noise(p); p *= 2.0;
+      v += 0.25  * noise(p); p *= 2.0;
+      v += 0.125 * noise(p); p *= 2.0;
+      return v;
+    }
+
+    void main() {
+      vec2 uv = vUv;
+
+      vec3 beforeCol = texture2D(uBeforeTex, uv).rgb;
+      vec3 afterCol  = texture2D(uAfterTex,  uv).rgb;
+
+      float n = fbm(uv * 4.5 + vec2(0.0, -uTime * 0.45));
+
+      vec2 cp = uv - vec2(0.5, 0.55);
+      cp.x *= uAspect;
+      float radial = length(cp) * 1.2;
+      float rising = (1.0 - uv.y) * 1.1;
+      float terrain = radial * 0.5 + rising * 0.5 + (n - 0.5) * 0.55;
+
+      float front = uTransition * 2.4;
+      float mask = smoothstep(front - 0.10, front + 0.10, terrain);
+
+      vec3 col = mix(afterCol, beforeCol, mask);
+
+      float edgeRaw = 1.0 - abs(mask - 0.5) * 2.0;
+      float edge = pow(edgeRaw, 3.0);
+      float flick = 0.65 + 0.35 * noise(uv * 12.0 + uTime * 3.0);
+      vec3 edgeColor = vec3(1.0, 0.55, 0.15) * edge * 4.0 * flick;
+      col += edgeColor;
+
+      float heatPulse = uHeat * (0.35 + 0.25 * sin(uTime * 6.0));
+      float centreFalloff = smoothstep(0.9, 0.15, length((uv - 0.5) * vec2(uAspect, 1.0)));
+      vec3 heatTint = vec3(1.0, 0.35, 0.10) * heatPulse * (0.6 + 0.4 * centreFalloff);
+      col += heatTint;
+
+      if (uTransition > 0.95) {
+        float amb = 0.6 + 0.4 * noise(uv * 8.0 + uTime * 0.6);
+        col += vec3(1.0, 0.35, 0.12) * 0.05 * amb;
+      }
+
+      float alpha = max(texture2D(uBeforeTex, uv).a, texture2D(uAfterTex, uv).a);
+      alpha *= smoothstep(0.0, 0.02, vUv.x) * smoothstep(1.0, 0.98, vUv.x) *
+               smoothstep(0.0, 0.02, vUv.y) * smoothstep(1.0, 0.98, vUv.y);
+
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+  const emblemMat = new THREE.ShaderMaterial({
+    uniforms: emblemUniforms,
+    vertexShader: emblemVertexShader,
+    fragmentShader: emblemFragmentShader,
+    transparent: true,
+    depthWrite: false
+  });
+
+  let emblemMesh = null;
+
+  function buildEmblemMesh(aspect) {
+    if (emblemMesh) {
+      scene.remove(emblemMesh);
+      emblemMesh.geometry.dispose();
+    }
+    let w, h;
+    if (aspect >= 1) { w = EMBLEM_SIZE; h = EMBLEM_SIZE / aspect; }
+    else             { w = EMBLEM_SIZE * aspect; h = EMBLEM_SIZE; }
+
+    const geo = new THREE.PlaneGeometry(w, h, 1, 1);
+    emblemMesh = new THREE.Mesh(geo, emblemMat);
+    emblemMesh.position.set(0, 0, 0);
+    scene.add(emblemMesh);
+    emblemUniforms.uAspect.value = aspect;
+  }
+
+  /* ============================================================
+     TORCH — upgraded fire
+     ============================================================ */
+  const torchGroup = new THREE.Group();
+  torchGroup.position.copy(TORCH_START);
+  scene.add(torchGroup);
+
+  // Shaft (charred wood)
+  torchGroup.add(new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.055, 1.15, 16, 1),
+    new THREE.MeshStandardMaterial({ color: 0x2a1c14, roughness: 0.92, metalness: 0.0 })
+  ));
+
+  // Grip band
+  torchGroup.add(new THREE.Mesh(
+    new THREE.CylinderGeometry(0.062, 0.062, 0.18, 16, 1),
+    new THREE.MeshStandardMaterial({ color: 0x120a08, roughness: 0.85, metalness: 0.1 })
+  ).translateY(-0.35));
+
+  // Flared crown
+  const crown = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.055, 0.16, 20, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0x4a2c1a, roughness: 0.35, metalness: 0.85,
+      emissive: 0x2a0c02, emissiveIntensity: 0.6
+    })
+  );
+  crown.position.y = 0.62;
+  torchGroup.add(crown);
+
+  // Crown rim
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.10, 0.014, 8, 24),
+    new THREE.MeshStandardMaterial({ color: 0x1a0e08, roughness: 0.5, metalness: 0.6 })
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.70;
+  torchGroup.add(rim);
+
+  /* ---- flame texture (soft radial + subtle vertical bias) ---- */
+  function makeFlameTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0.00, 'rgba(255,250,220,1.0)');
+    g.addColorStop(0.15, 'rgba(255,220,140,0.95)');
+    g.addColorStop(0.35, 'rgba(255,160,70,0.75)');
+    g.addColorStop(0.60, 'rgba(255,90,30,0.40)');
+    g.addColorStop(0.85, 'rgba(180,30,10,0.10)');
+    g.addColorStop(1.00, 'rgba(120,10,5,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Second gradient lower in the canvas → teardrop-ish bias
+    const g2 = ctx.createRadialGradient(128, 165, 0, 128, 165, 95);
+    g2.addColorStop(0.0, 'rgba(255,240,190,0.55)');
+    g2.addColorStop(1.0, 'rgba(255,140,60,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, 256, 256);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  const flameTex = makeFlameTexture();
+
+  /* ---- flame group with multiple layers ---- */
+  const flameGroup = new THREE.Group();
+  flameGroup.position.y = 0.78;
+  torchGroup.add(flameGroup);
+
+  const flameLayers = {};
+
+  function addFlameSprite(name, color, sx, sy, oy, opacity) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: flameTex, color, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    s.scale.set(sx, sy, 1);
+    s.position.y = oy;
+    flameGroup.add(s);
+    flameLayers[name] = s;
+    return s;
+  }
+
+  addFlameSprite('core',  0xffffff, 0.30, 0.42, 0.02, 1.00);
+  addFlameSprite('inner', 0xffe090, 0.48, 0.72, 0.02, 0.95);
+  addFlameSprite('mid',   0xff8a30, 0.78, 1.10, 0.05, 0.85);
+  addFlameSprite('outer', 0xff3c10, 1.10, 1.55, 0.10, 0.55);
+
+  // Wide soft glow / heat aura
+  const flameGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: flameTex, color: 0xff6020, transparent: true, opacity: 0.22,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  flameGlow.scale.set(2.2, 2.6, 1);
+  flameGroup.add(flameGlow);
+
+  // Chaotic "tongues" that lick up at intervals
+  const tongues = [];
+  for (let i = 0; i < 3; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: flameTex, color: 0xff9040, transparent: true, opacity: 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    sp.scale.set(0.35, 0.55, 1);
+    sp.position.y = 0.5;
+    flameGroup.add(sp);
+    tongues.push({
+      sprite: sp,
+      phase: Math.random() * Math.PI * 2,
+      speed: 1.2 + Math.random() * 0.8,
+      offsetX: (Math.random() - 0.5) * 0.15
+    });
+  }
+
+  // Dynamic point light that actually sways with the flame
+  const flameLight = new THREE.PointLight(0xff7a3a, 3.5, 4.0, 2.0);
+  flameLight.position.set(0, 0.78, 0);
+  torchGroup.add(flameLight);
+
+  /* ---- embers (per-particle color for independent fading) ---- */
+  const emberCount = 120;
+  const emberPositions = new Float32Array(emberCount * 3);
+  const emberColors    = new Float32Array(emberCount * 3);
+  const emberSeeds     = [];
+  for (let i = 0; i < emberCount; i++) {
+    emberSeeds.push({
+      life:   Math.random(),
+      speed:  0.35 + Math.random() * 0.60,
+      spread: 0.05 + Math.random() * 0.28,
+      phase:  Math.random() * Math.PI * 2,
+      hue:    0.02 + Math.random() * 0.04
+    });
+    emberPositions[i * 3 + 0] = 0;
+    emberPositions[i * 3 + 1] = 0.82;
+    emberPositions[i * 3 + 2] = 0;
+    emberColors[i * 3 + 0] = 1.0;
+    emberColors[i * 3 + 1] = 0.55;
+    emberColors[i * 3 + 2] = 0.15;
+  }
+  const emberGeo = new THREE.BufferGeometry();
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+  emberGeo.setAttribute('color',    new THREE.BufferAttribute(emberColors, 3));
+
+  function makeEmberTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0.0, 'rgba(255,220,140,1.0)');
+    g.addColorStop(0.5, 'rgba(255,120,40,0.7)');
+    g.addColorStop(1.0, 'rgba(200,30,10,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 32, 32);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  const emberMat = new THREE.PointsMaterial({
+    size: 0.055, map: makeEmberTexture(), transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 1.0,
+    vertexColors: true
+  });
+  const emberPoints = new THREE.Points(emberGeo, emberMat);
+  torchGroup.add(emberPoints);
+
+  const flameTip = new THREE.Vector3();
+
+  /* ============================================================
+     IGNITION TARGET RING
+     ============================================================ */
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xff5a2a, transparent: true, opacity: 0.15,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const ringMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(IGNITION_RADIUS, 0.012, 8, 96),
+    ringMat
+  );
+  ringMesh.position.copy(IGNITION_TARGET);
+  scene.add(ringMesh);
+
+  /* ============================================================
+     IGNITION SPARK BURST
+     ============================================================ */
+  let burst = null;
+
+  function spawnIgnitionBurst() {
+    if (burst) {
+      scene.remove(burst);
+      burst.geometry.dispose();
+      burst.material.dispose();
+      burst = null;
+    }
+    const COUNT = 140;
+    const positions = new Float32Array(COUNT * 3);
+    const velocities = [];
+    for (let i = 0; i < COUNT; i++) {
+      positions[i * 3 + 0] = IGNITION_TARGET.x;
+      positions[i * 3 + 1] = IGNITION_TARGET.y;
+      positions[i * 3 + 2] = IGNITION_TARGET.z;
+      const dir = new THREE.Vector3().randomDirection();
+      dir.y = Math.abs(dir.y) * 0.7 + 0.3;
+      dir.normalize();
+      velocities.push(dir.multiplyScalar(1.2 + Math.random() * 1.8));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.07, color: 0xffaa55, transparent: true, opacity: 1,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    burst = new THREE.Points(geo, mat);
+    burst.userData = { velocities, t: 0 };
+    scene.add(burst);
+  }
+
+  function updateBurst(dt) {
+    if (!burst) return;
+    burst.userData.t += dt;
+    const t = burst.userData.t;
+    const arr = burst.geometry.attributes.position.array;
+    const vels = burst.userData.velocities;
+    for (let i = 0; i < vels.length; i++) {
+      const v = vels[i];
+      arr[i * 3 + 0] += v.x * dt;
+      arr[i * 3 + 1] += v.y * dt - 1.5 * t * dt;
+      arr[i * 3 + 2] += v.z * dt;
+    }
+    burst.geometry.attributes.position.needsUpdate = true;
+    burst.material.opacity = Math.max(0, 1 - t / 2.2);
+    if (t > 2.2) {
+      scene.remove(burst);
+      burst.geometry.dispose();
+      burst.material.dispose();
+      burst = null;
+    }
+  }
+
+  /* ============================================================
+     STATE & POINTER INTERACTION
+     ============================================================ */
+  let state = 'idle';
+  let heat = 0;
+  let transitionT = 0;
+  let fitted = false;
+  let torchTiltX = 0, torchTiltZ = 0;
+
+  const raycaster  = new THREE.Raycaster();
+  const ndc        = new THREE.Vector2();
+  const dragPlane  = new THREE.Plane(new THREE.Vector3(0, 0, 1), -TORCH_START.z);
+  const dragOffset = new THREE.Vector3();
+  const tmpVec     = new THREE.Vector3();
+
+  function updateNDC(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.x =  ((e.clientX - r.left) / r.width)  * 2 - 1;
+    ndc.y = -((e.clientY - r.top)  / r.height) * 2 + 1;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state === 'transitioning' || state === 'fitted') return;
+    updateNDC(e);
+    raycaster.setFromCamera(ndc, camera);
+    if (!raycaster.intersectObject(torchGroup, true).length) return;
+
+    e.preventDefault();
+    state = 'dragging';
+    dragPlane.constant = -torchGroup.position.z;
+
+    if (!raycaster.ray.intersectPlane(dragPlane, tmpVec)) {
+      state = 'idle';
+      return;
+    }
+    dragOffset.copy(torchGroup.position).sub(tmpVec);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    canvas.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    updateNDC(e);
+    raycaster.setFromCamera(ndc, camera);
+
+    if (state === 'dragging') {
+      const p = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(dragPlane, p)) {
+        p.add(dragOffset);
+        p.x = THREE.MathUtils.clamp(p.x, -1.8, 1.8);
+        p.y = THREE.MathUtils.clamp(p.y, -1.8, 1.4);
+        torchGroup.position.x = p.x;
+        torchGroup.position.y = p.y;
+      }
+    } else if (state === 'idle' && !fitted) {
+      const hovering = raycaster.intersectObject(torchGroup, true).length > 0;
+      canvas.style.cursor = hovering ? 'grab' : 'default';
+    }
+  }, { passive: false });
+
+  function endDrag(e) {
+    if (state !== 'dragging') return;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    canvas.style.cursor = 'default';
+    state = 'idle';
+  }
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+
+  /* ============================================================
+     RESIZE
+     ============================================================ */
+  function resize() {
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    if (!w || !h) return;
+
+    renderer.setSize(w, h, false);
+
+    const aspect = w / h;
+    camera.aspect = aspect;
+
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const halfH = 2.05;
+    const halfW = 1.65;
+
+    const distV = halfH / Math.tan(vFov / 2);
+    const distH = halfW / (Math.tan(vFov / 2) * aspect);
+
+    camera.position.set(0, 0.05, Math.max(distV, distH));
+    camera.lookAt(0, -0.05, 0);
+    camera.updateProjectionMatrix();
+  }
+
+  const ro = new ResizeObserver(resize);
+  ro.observe(stage);
+  resize();
+
+  /* ============================================================
+     RESET
+     ============================================================ */
+  document.getElementById('reset').addEventListener('click', () => {
+    state = 'idle';
+    fitted = false;
+    heat = 0;
+    transitionT = 0;
+
+    torchGroup.position.copy(TORCH_START);
+    torchGroup.rotation.set(0, 0, 0);
+    torchGroup.scale.setScalar(1);
+    torchGroup.visible = true;
+
+    torchTiltX = 0;
+    torchTiltZ = 0;
+
+    revealEl.classList.remove('show');
+    emblemUniforms.uHeat.value = 0;
+    emblemUniforms.uTransition.value = 0;
+    ringMat.opacity = 0.15;
+    ringMesh.visible = true;
+    ringMesh.scale.set(1, 1, 1);
+
+    // Restore flame opacity to base values
+    flameLayers.core.material.opacity  = 1.00;
+    flameLayers.inner.material.opacity = 0.95;
+    flameLayers.mid.material.opacity   = 0.85;
+    flameLayers.outer.material.opacity = 0.55;
+    flameGlow.material.opacity         = 0.22;
+
+    if (burst) {
+      scene.remove(burst);
+      burst.geometry.dispose();
+      burst.material.dispose();
+      burst = null;
+    }
+
+    canvas.style.cursor = 'default';
+  });
+
+  /* ============================================================
+     ANIMATION LOOP
+     ============================================================ */
+  const clock = new THREE.Clock();
+
+  function animate() {
+    requestAnimationFrame(animate);
+
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t  = clock.elapsedTime;
+
+    /* ---------- flame animation ---------- */
+    const f  = t * 12.0;
+    const f2 = t * 26.0;
+
+    const stretch = 1 + Math.sin(f) * 0.10 + Math.sin(f2 + 1.3) * 0.06;
+    const width   = 1 + Math.sin(f * 0.7) * 0.07;
+
+    const swayX = Math.sin(t * 3.2) * 0.025 + Math.sin(t * 7.4) * 0.012;
+    const swayY = Math.cos(t * 4.1) * 0.010;
+
+    // Core
+    flameLayers.core.scale.set(0.30 * width, 0.42 * stretch, 1);
+    flameLayers.core.position.set(swayX * 0.3, 0.02 + swayY * 0.3, 0);
+    flameLayers.core.material.opacity = 0.90 + Math.sin(f * 1.4) * 0.10;
+
+    // Inner
+    flameLayers.inner.scale.set(0.48 * width, 0.72 * stretch, 1);
+    flameLayers.inner.position.set(swayX * 0.5, 0.02 + swayY * 0.5, 0);
+    flameLayers.inner.material.opacity = 0.85 + Math.sin(f * 1.2 + 0.5) * 0.15;
+
+    // Mid
+    flameLayers.mid.scale.set(0.78 * width, 1.10 * stretch, 1);
+    flameLayers.mid.position.set(swayX * 0.7, 0.05 + swayY * 0.7, 0);
+    flameLayers.mid.material.opacity = 0.72 + Math.sin(f * 1.0 + 1.0) * 0.18;
+
+    // Outer
+    flameLayers.outer.scale.set(1.10 * width, 1.55 * stretch, 1);
+    flameLayers.outer.position.set(swayX, 0.10 + swayY, 0);
+    flameLayers.outer.material.opacity = 0.50 + Math.sin(f * 0.85 + 1.5) * 0.15;
+
+    // Heat glow halo
+    flameGlow.material.opacity = 0.18 + Math.sin(f * 0.5) * 0.05;
+    const gs = 2.2 + Math.sin(f * 0.7) * 0.12;
+    flameGlow.scale.set(gs, gs * 1.2, 1);
+
+    // Flame tongues
+    for (const tn of tongues) {
+      const ph = t * tn.speed * 5 + tn.phase;
+      const pulse  = 0.5 + 0.5 * Math.sin(ph);
+      const pulse2 = 0.5 + 0.5 * Math.sin(ph * 1.7 + 0.8);
+      tn.sprite.scale.set(0.35 + pulse * 0.15, 0.55 + pulse * 0.35, 1);
+      tn.sprite.position.y = 0.5 + pulse * 0.18;
+      tn.sprite.position.x = tn.offsetX + Math.sin(ph * 1.3) * 0.08;
+      tn.sprite.material.opacity = 0.25 + pulse2 * 0.45;
+    }
+
+    // Swaying light
+    flameLight.intensity = 3.0 + Math.sin(f * 1.1) * 0.7 + Math.sin(f2) * 0.35;
+    flameLight.position.x = swayX * 1.8;
+    flameLight.position.y = 0.78 + swayY * 1.5;
+    flameLight.color.setHSL(0.06 + Math.sin(t * 8.0) * 0.01, 1.0, 0.55);
+
+    /* ---------- embers ---------- */
+    const ep = emberGeo.attributes.position.array;
+    const ec = emberGeo.attributes.color.array;
+    for (let i = 0; i < emberSeeds.length; i++) {
+      const s = emberSeeds[i];
+      s.life += dt * s.speed;
+      if (s.life > 1) {
+        s.life = 0;
+        s.phase = Math.random() * Math.PI * 2;
+        s.spread = 0.05 + Math.random() * 0.28;
+      }
+      const life = s.life;
+      ep[i * 3 + 0] = Math.sin(s.phase + t * 2.0) * s.spread * life;
+      ep[i * 3 + 1] = 0.82 + life * 0.70;
+      ep[i * 3 + 2] = Math.cos(s.phase + t * 1.7) * s.spread * life;
+
+      const fadeE = (1 - life) * (1 - life);
+      ec[i * 3 + 0] = 1.0 * fadeE;
+      ec[i * 3 + 1] = (0.45 + s.hue * 8.0) * fadeE;
+      ec[i * 3 + 2] = 0.15 * fadeE;
+    }
+    emberGeo.attributes.position.needsUpdate = true;
+    emberGeo.attributes.color.needsUpdate = true;
+
+    /* ---------- flame tip (for ignition check) ---------- */
+    flameTip.set(0, 0.95, 0);
+    torchGroup.localToWorld(flameTip);
+
+    /* ---------- emblem uniforms ---------- */
+    emblemUniforms.uTime.value = t;
+
+    /* ---------- ignition / heat ---------- */
+    if (!fitted && state !== 'transitioning') {
+      const d = flameTip.distanceTo(IGNITION_TARGET);
+      const inRadius = d < IGNITION_RADIUS;
+
+      if (inRadius) {
+        heat = Math.min(1, heat + dt * HEAT_RAMP_SPEED);
+      } else {
+        heat = Math.max(0, heat - dt * HEAT_DECAY_SPEED);
+      }
+      emblemUniforms.uHeat.value = heat;
+
+      const near = 1 - THREE.MathUtils.smoothstep(d, IGNITION_RADIUS * 0.5, IGNITION_RADIUS * 1.5);
+      ringMat.opacity = 0.15 + near * 0.5 + Math.sin(t * 4.0) * 0.03;
+      const rs = 1 + near * 0.1;
+      ringMesh.scale.set(rs, rs, 1);
+
+      if (heat >= 1) {
+        state = 'transitioning';
+        transitionT = 0;
+        spawnIgnitionBurst();
+      }
+    }
+
+    /* ---------- fire-wipe transition (burns the torch away) ---------- */
+    if (state === 'transitioning') {
+      transitionT = Math.min(1, transitionT + dt / TRANSITION_DURATION);
+
+      const e = transitionT < 0.5
+        ? 2 * transitionT * transitionT
+        : 1 - Math.pow(-2 * transitionT + 2, 2) / 2;
+
+      emblemUniforms.uTransition.value = e;
+      ringMat.opacity *= 0.95;
+
+      // Torch burns away as the fire spreads across the emblem
+      const burnK = Math.max(0, 1 - transitionT * 1.3);
+      torchGroup.scale.setScalar(burnK);
+      flameLight.intensity *= burnK;
+
+      if (transitionT >= 1) {
+        state = 'fitted';
+        fitted = true;
+        revealEl.classList.add('show');
+        ringMesh.visible = false;
+        torchGroup.visible = false;   // ← fully removed from view
+      }
+    }
+
+    /* ---------- drag-tilt ---------- */
+    if (state === 'dragging') {
+      const ox = torchGroup.position.x - TORCH_START.x;
+      const oy = torchGroup.position.y - TORCH_START.y;
+      torchTiltZ = THREE.MathUtils.clamp(-ox * 0.15, -0.35, 0.35);
+      torchTiltX = THREE.MathUtils.clamp( oy * 0.12, -0.30, 0.30);
+    } else {
+      torchTiltX *= 0.92;
+      torchTiltZ *= 0.92;
+    }
+    torchGroup.rotation.x = torchTiltX;
+    torchGroup.rotation.z = torchTiltZ;
+
+    /* ---------- burst ---------- */
+    updateBurst(dt);
+
+    renderer.render(scene, camera);
+  }
+
+  /* ============================================================
+     BOOTSTRAP
+     ============================================================ */
+  loadEmblemTextures()
+    .then(([tBefore, tAfter]) => {
+      emblemUniforms.uBeforeTex.value = tBefore;
+      emblemUniforms.uAfterTex.value  = tAfter;
+
+      const aspect = tBefore.image.width / tBefore.image.height;
+      buildEmblemMesh(aspect);
+
+      const afterAspect = tAfter.image.width / tAfter.image.height;
+      if (Math.abs(afterAspect - aspect) > 0.01) {
+        console.warn('before-burning.png and after-burning.png differ in aspect ratio; alignment may be off.');
+      }
+    })
+    .catch(err => console.error('Failed to load emblem textures:', err));
+
+  animate();
+  </script>
+</body>
+</html>
